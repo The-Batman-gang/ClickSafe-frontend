@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "ClickSafe Website Trust & Risk Detector",
+  "version": "1.0.0",
+  "description": "Real-time security, WHOIS, SSL, and AI risk analysis for any website.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "sidepanel.html",
+        "index.html",
+        "assets/*",
+        "favicon.svg",
+        "icons.svg"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "sidepanel.html",
+    "default_title": "ClickSafe Website Trust & Risk Report"
+  }
+}
