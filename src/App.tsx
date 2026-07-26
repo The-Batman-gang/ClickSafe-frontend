@@ -2,17 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Sparkles } from './components/Sparkles';
 import { MainView } from './components/MainView';
 import { ReportView } from './components/ReportView';
-import { BrowserFrame } from './components/BrowserFrame';
-import { analyzeWebsiteApi } from './services/api';
+import { analyzeWebsiteApi, checkIsJobSiteApi } from './services/api';
 import { getCurrentTabUrl, subscribeToTabUrlChanges } from './services/tabUrl';
 import type { SiteAnalysis } from './types/scanner';
-
-const QUICK_TARGETS: Record<string, string> = {
-  'github.com': 'https://github.com',
-  'google.com': 'https://google.com',
-  'stripe.com': 'https://stripe.com',
-  'wikipedia.org': 'https://wikipedia.org',
-};
 
 const DEFAULT_INITIAL_ANALYSIS: SiteAnalysis = {
   url: 'https://github.com',
@@ -37,26 +29,42 @@ export const App: React.FC = () => {
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [hasScanned, setHasScanned] = useState<boolean>(false);
   const [isReportOpen, setIsReportOpen] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'extension' | 'browser'>('extension');
+  const [isJobSite, setIsJobSite] = useState<boolean>(false);
+  const [isJobSearchOn, setIsJobSearchOn] = useState<boolean>(false);
 
   const lastScannedUrlRef = React.useRef<string>('');
+  const lastJobSearchModeRef = React.useRef<boolean>(false);
 
-  // Trigger live backend scan
-  const runAnalysis = React.useCallback(async (urlToScan?: string, forceScan: boolean = false) => {
+  // Trigger live backend scan on Analyse button click
+  // ROUTE: /jobSearch - Called when isJobSite is true and isJobSearchOn is true
+  // ROUTE: /websiteSearch - Called when isJobSearchOn is false or isJobSite is false
+  const runAnalysis = React.useCallback(async (
+    urlToScan?: string,
+    forceScan: boolean = false,
+    jobSearchMode: boolean = isJobSearchOn
+  ) => {
     const targetUrl = (urlToScan || currentUrl).trim();
     if (!targetUrl || isScanning) return;
 
-    // Deduplicate calls: skip if targetUrl is identical to last scanned URL unless forceScan is requested
-    if (!forceScan && lastScannedUrlRef.current === targetUrl) {
+    // Use /jobSearch route ONLY if backend returns isJobSite === true AND toggle is ON
+    const useJobSearchRoute = isJobSite && jobSearchMode;
+
+    if (
+      !forceScan &&
+      lastScannedUrlRef.current === targetUrl &&
+      lastJobSearchModeRef.current === useJobSearchRoute
+    ) {
       return;
     }
 
     lastScannedUrlRef.current = targetUrl;
+    lastJobSearchModeRef.current = useJobSearchRoute;
     setHasScanned(false);
     setIsScanning(true);
 
     try {
-      const result = await analyzeWebsiteApi(targetUrl);
+      // Calls analyzeWebsiteApi which uses ROUTE: /jobSearch or ROUTE: /websiteSearch
+      const result = await analyzeWebsiteApi(targetUrl, useJobSearchRoute);
       setAnalysis(result);
     } catch (err: any) {
       setAnalysis({
@@ -73,7 +81,30 @@ export const App: React.FC = () => {
       setIsScanning(false);
       setHasScanned(true);
     }
-  }, [currentUrl, isScanning]);
+  }, [currentUrl, isScanning, isJobSearchOn, isJobSite]);
+
+  // When active URL changes or page loads, send URL to ROUTE: /isJobSite to check if it's a job site
+  useEffect(() => {
+    let isMounted = true;
+
+    const checkJobSiteStatus = async () => {
+      // ROUTE: /isJobSite - Sends target URL to backend on page load to check if it's a job site (Subject to change)
+      const jobSiteResult = await checkIsJobSiteApi(currentUrl);
+      if (isMounted) {
+        setIsJobSite(jobSiteResult);
+        // If site is not a job site, disable job search toggle
+        if (!jobSiteResult) {
+          setIsJobSearchOn(false);
+        }
+      }
+    };
+
+    checkJobSiteStatus();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUrl]);
 
   // Auto-detect URL of active tab on mount & auto-trigger backend scan
   useEffect(() => {
@@ -89,7 +120,7 @@ export const App: React.FC = () => {
 
     autoDetectAndAnalyze();
 
-    // Re-run analysis automatically on active tab change or tab navigation (Stretch Goal)
+    // Re-run analysis automatically on active tab change or tab navigation
     const unsubscribe = subscribeToTabUrlChanges((newUrl) => {
       if (isMounted && newUrl) {
         setCurrentUrl(newUrl);
@@ -103,87 +134,47 @@ export const App: React.FC = () => {
     };
   }, [runAnalysis]);
 
-  // Handle Quick Target selection
-  const handleTargetChange = (targetUrl: string) => {
-    setCurrentUrl(targetUrl);
-    runAnalysis(targetUrl, true);
+  // Toggle Job Search mode & trigger re-scan with new route (/jobSearch vs /websiteSearch)
+  const handleToggleJobSearch = (enabled: boolean) => {
+    setIsJobSearchOn(enabled);
+    runAnalysis(currentUrl, true, enabled);
   };
 
   return (
     <div className="app-container">
-      {/* Top Demo Toolbar & Selector */}
-      <div className="demo-controls">
-        <div className="preset-selector">
-          <label htmlFor="targetSelect">Quick Target:</label>
-          <select
-            id="targetSelect"
-            className="preset-select"
-            value={QUICK_TARGETS[currentUrl] ? currentUrl : 'custom'}
-            onChange={(e) => {
-              if (e.target.value !== 'custom') {
-                handleTargetChange(e.target.value);
-              }
-            }}
-          >
-            <option value="https://github.com">GitHub (github.com)</option>
-            <option value="https://google.com">Google (google.com)</option>
-            <option value="https://stripe.com">Stripe (stripe.com)</option>
-            <option value="https://wikipedia.org">Wikipedia (wikipedia.org)</option>
-            {!QUICK_TARGETS[currentUrl] && <option value="custom">Custom Target URL</option>}
-          </select>
-        </div>
+      <div className="frame">
+        <div className="popup" id="popup">
+          <div className="marble" />
+          <div className="sheen" />
+          <Sparkles />
 
-        <div className="preset-selector">
-          <button
-            className="preset-select"
-            style={{
-              background: viewMode === 'browser' ? 'rgba(217, 180, 102, 0.25)' : 'transparent',
-              borderColor: viewMode === 'browser' ? 'var(--gold-1)' : 'rgba(217,180,102,0.3)'
-            }}
-            onClick={() => setViewMode(viewMode === 'extension' ? 'browser' : 'extension')}
-          >
-            {viewMode === 'extension' ? '🖥️ View in Browser Frame' : '📱 Standalone Popup View'}
-          </button>
-        </div>
-      </div>
+          <div className="view-stack">
+            {/* MAIN POPUP VIEW */}
+            <MainView
+              analysis={analysis}
+              isScanning={isScanning}
+              hasScanned={hasScanned}
+              currentUrl={currentUrl}
+              isJobSite={isJobSite}
+              isJobSearchOn={isJobSearchOn}
+              onToggleJobSearch={handleToggleJobSearch}
+              onUrlChange={(url) => {
+                setCurrentUrl(url);
+              }}
+              onRunAnalysis={() => runAnalysis(currentUrl, true, isJobSearchOn)}
+              onOpenReport={() => setIsReportOpen(true)}
+              isHidden={isReportOpen}
+            />
 
-      {/* Browser frame preview or standard extension popup container */}
-      <BrowserFrame
-        currentUrl={currentUrl}
-        viewMode={viewMode}
-        onToggleViewMode={setViewMode}
-      >
-        <div className="frame">
-          <div className="popup" id="popup">
-            <div className="marble" />
-            <div className="sheen" />
-            <Sparkles />
-
-            <div className="view-stack">
-              {/* MAIN POPUP VIEW */}
-              <MainView
-                analysis={analysis}
-                isScanning={isScanning}
-                hasScanned={hasScanned}
-                currentUrl={currentUrl}
-                onUrlChange={(url) => {
-                  setCurrentUrl(url);
-                }}
-                onRunAnalysis={() => runAnalysis(currentUrl, true)}
-                onOpenReport={() => setIsReportOpen(true)}
-                isHidden={isReportOpen}
-              />
-
-              {/* CONSOLE REPORT VIEW */}
-              <ReportView
-                analysis={analysis}
-                isActive={isReportOpen}
-                onCloseReport={() => setIsReportOpen(false)}
-              />
-            </div>
+            {/* CONSOLE REPORT VIEW */}
+            <ReportView
+              analysis={analysis}
+              isActive={isReportOpen}
+              onCloseReport={() => setIsReportOpen(false)}
+            />
           </div>
         </div>
-      </BrowserFrame>
+      </div>
     </div>
   );
 };

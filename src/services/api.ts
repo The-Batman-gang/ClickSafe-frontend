@@ -34,7 +34,46 @@ interface BackendAnalysisResponse {
   };
 }
 
-export async function analyzeWebsiteApi(inputUrl: string): Promise<SiteAnalysis> {
+/**
+ * ROUTE: /isJobSite - Initial check route to determine if current website is a job portal (Subject to change)
+ * Sends JSON body { url: string } and expects JSON response { isJobSite: boolean }.
+ */
+export async function checkIsJobSiteApi(inputUrl: string): Promise<boolean> {
+  let formattedUrl = inputUrl.trim();
+  if (!formattedUrl) return false;
+
+  if (!/^https?:\/\//i.test(formattedUrl)) {
+    formattedUrl = `https://${formattedUrl}`;
+  }
+
+  try {
+    // ROUTE: /isJobSite - Checks if website is a job site on page load (route name subject to change)
+    const response = await fetch(`${API_BASE_URL}/isJobSite`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ url: formattedUrl }),
+    });
+
+    if (!response.ok) return false;
+    const data = await response.json();
+    return Boolean(data?.isJobSite);
+  } catch (err) {
+    console.warn('Failed to connect to /isJobSite endpoint:', err);
+    return false;
+  }
+}
+
+/**
+ * Triggers backend analysis on Analyse button click:
+ * - ROUTE: /jobSearch - Called when Job Check toggle is ON (Subject to change)
+ * - ROUTE: /websiteSearch - Called when Job Check toggle is OFF (Subject to change)
+ */
+export async function analyzeWebsiteApi(
+  inputUrl: string,
+  isJobSearchOn: boolean = false
+): Promise<SiteAnalysis> {
   let formattedUrl = inputUrl.trim();
   if (!formattedUrl) {
     throw new Error('URL is required');
@@ -53,25 +92,47 @@ export async function analyzeWebsiteApi(inputUrl: string): Promise<SiteAnalysis>
     domain = formattedUrl.split('/')[0];
   }
 
+  // ROUTE SELECTION (Subject to change):
+  // ROUTE: /jobSearch - Target route when Job Check toggle is ON
+  // ROUTE: /websiteSearch - Target route when Job Check toggle is OFF or not a job site
+  const primaryRoute = isJobSearchOn ? '/jobSearch' : '/websiteSearch';
+
   try {
-    const response = await fetch(`${API_BASE_URL}/api/analyze`, {
+    let response = await fetch(`${API_BASE_URL}${primaryRoute}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ url: formattedUrl }),
+      body: JSON.stringify({
+        url: formattedUrl,
+        isJobSearch: isJobSearchOn,
+      }),
     });
+
+    // Graceful fallback to legacy /api/analyze if /jobSearch or /websiteSearch routes return 404
+    if (response.status === 404) {
+      response = await fetch(`${API_BASE_URL}/api/analyze`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          url: formattedUrl,
+          isJobSearch: isJobSearchOn,
+        }),
+      });
+    }
 
     const data: BackendAnalysisResponse = await response.json();
 
     if (!response.ok || !data.success) {
-      const errMsg = data.message || `Server responded with status ${response.status}`;
+      const errMsg = data.message || `Server responded with status ${response.status} on route ${primaryRoute}`;
       return buildErrorAnalysis(formattedUrl, domain, errMsg);
     }
 
     return transformBackendResponseToAnalysis(data, formattedUrl, domain);
   } catch (err: any) {
-    const errMsg = err.message || 'Failed to connect to ClickSafe Backend';
+    const errMsg = err.message || `Failed to connect to ClickSafe Backend route ${primaryRoute}`;
     return buildErrorAnalysis(formattedUrl, domain, errMsg);
   }
 }
@@ -191,8 +252,8 @@ function transformBackendResponseToAnalysis(
     || (riskLevel === 'safe'
       ? 'Website infrastructure and trust profile look clean. Safe to browse.'
       : riskLevel === 'high'
-      ? 'Critical security concerns detected. Do not enter credentials or payment info.'
-      : 'Exercise standard caution when interacting with this domain.');
+        ? 'Critical security concerns detected. Do not enter credentials or payment info.'
+        : 'Exercise standard caution when interacting with this domain.');
 
   const summary = finalReport.summary
     || data.contentAi?.summary

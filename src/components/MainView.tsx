@@ -7,6 +7,9 @@ interface MainViewProps {
   isScanning: boolean;
   hasScanned: boolean;
   currentUrl: string;
+  isJobSite: boolean;
+  isJobSearchOn: boolean;
+  onToggleJobSearch: (enabled: boolean) => void;
   onUrlChange: (url: string) => void;
   onRunAnalysis: () => void;
   onOpenReport: () => void;
@@ -18,6 +21,9 @@ export const MainView: React.FC<MainViewProps> = ({
   isScanning,
   hasScanned,
   currentUrl,
+  isJobSite,
+  isJobSearchOn,
+  onToggleJobSearch,
   onUrlChange,
   onRunAnalysis,
   onOpenReport,
@@ -58,6 +64,34 @@ export const MainView: React.FC<MainViewProps> = ({
           title="Click or type to change target website URL"
         />
       </div>
+
+      {/* Job Search (on/off) Toggle - Rendered ONLY if backend returns isJobSite === true via ROUTE: /isJobSite */}
+      {isJobSite && (
+        <div className="job-search-toggle-container">
+          <div className="job-search-label">
+            <span className="job-search-icon">💼</span>
+            <span className="job-search-text">Job Check</span>
+            <span className={`job-search-badge ${isJobSearchOn ? 'active' : ''}`}>
+              ({isJobSearchOn ? 'on' : 'off'})
+            </span>
+          </div>
+          <div className="job-search-right">
+            {/* ROUTE INDICATOR: Displays /jobSearch when toggle is ON, /websiteSearch when OFF */}
+            <span className={`route-indicator ${isJobSearchOn ? 'active' : ''}`}>
+              {isJobSearchOn ? '/jobSearch' : '/websiteSearch'}
+            </span>
+            <button
+              type="button"
+              className={`toggle-switch ${isJobSearchOn ? 'active' : ''}`}
+              onClick={() => onToggleJobSearch(!isJobSearchOn)}
+              aria-label="Job Search toggle"
+              title={isJobSearchOn ? 'Job Check ON: Will trigger ROUTE /jobSearch on Analyse' : 'Job Check OFF: Will trigger ROUTE /websiteSearch on Analyse'}
+            >
+              <span className="toggle-thumb" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Analyze Button */}
       <div
@@ -177,9 +211,8 @@ export const MainView: React.FC<MainViewProps> = ({
 
         {/* Recommendation Card */}
         <div
-          className={`recommend ${analysis.riskLevel === 'safe' ? 'safe-rec' : ''} ${
-            hasScanned ? 'show' : ''
-          }`}
+          className={`recommend ${analysis.riskLevel === 'safe' ? 'safe-rec' : ''} ${hasScanned ? 'show' : ''
+            }`}
           id="recommend"
           style={{ transitionDelay: `${0.35 + (analysis.reasons.length || 1) * 0.1 + 0.1}s` }}
         >
