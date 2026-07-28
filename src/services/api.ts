@@ -48,7 +48,7 @@ export async function checkIsJobSiteApi(inputUrl: string): Promise<boolean> {
 
   try {
     // ROUTE: /isJobSite - Checks if website is a job site on page load (route name subject to change)
-    const response = await fetch(`${API_BASE_URL}/isJobSite`, {
+    const response = await fetch(`${API_BASE_URL}/api/job/detect`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
